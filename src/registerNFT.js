@@ -98,6 +98,7 @@ AFRAME.registerSystem('arnft', {
         this.tracker = null;
         this.videoReady = false;
         this.starting = false;
+        this._startPromise = null;
         // No tracker will start any more: tracking failed, or the scene was removed.
         this.stopped = false;
         // Bumped when a tracker is stopped, so that a start still in flight knows
@@ -285,7 +286,7 @@ AFRAME.registerSystem('arnft', {
         const startData = this.data;
         const generation = this._generation;
         const isStale = () => generation !== this._generation;
-        createTracker(
+        this._startPromise = createTracker(
             trackerConfig(startData, this._frameSize, cameraParam),
             {
                 ...workerOptions,
@@ -298,8 +299,7 @@ AFRAME.registerSystem('arnft', {
         )
             .then((tracker) => {
                 if (isStale()) {
-                    this._disposeTracker(tracker);
-                    return;
+                    return this._disposeTracker(tracker);
                 }
                 // Kept once they have worked: a partial setAttribute('arnft', 'key: value')
                 // returns these to their defaults, which a restart must not pick up.
@@ -331,7 +331,9 @@ AFRAME.registerSystem('arnft', {
         this.starting = false;
         this._inFlight = false;
         this.registry.resetLoadState();
-        return tracker ? this._disposeTracker(tracker) : Promise.resolve();
+        // A start still compiling its Worker or WASM will dispose its own stale
+        // result. Wait for that disposal before a restart creates another tracker.
+        return tracker ? this._disposeTracker(tracker) : this._startPromise ?? Promise.resolve();
     },
 
     /**
