@@ -687,9 +687,9 @@ describe('arnft camera changes', () => {
         error.mockRestore();
     });
 
-    it('disposes a tracker from a start that a restart overtook', async () => {
-        let finishOld;
-        const late = { dispose: vi.fn() };
+    it('waits for an overtaken start and its disposal before starting at the latest size', async () => {
+        let finishOld, finishDispose;
+        const late = { dispose: vi.fn(() => new Promise((resolve) => (finishDispose = resolve))) };
         const fresh = { addNFTTargets: () => new Promise(() => {}) };
         createNFTTracker.mockImplementationOnce(() => new Promise((resolve) => (finishOld = resolve)));
         createNFTTracker.mockResolvedValueOnce(fresh);
@@ -700,12 +700,22 @@ describe('arnft camera changes', () => {
         });
         s.registry.add({ name: 'a', url: 'a', component: { onLost() {} } });
         s._maybeStart();
-        s._restartTracker();
+        s.view.geometry = { frameWidth: 240, frameHeight: 320 };
+        s._onGeometryChange(s.view.geometry);
         await flush();
+        expect(createNFTTracker).toHaveBeenCalledTimes(1);
+
         finishOld(late);
         await flush();
+        expect(late.dispose).toHaveBeenCalledTimes(1);
+        expect(createNFTTracker).toHaveBeenCalledTimes(1);
 
-        expect(late.dispose).toHaveBeenCalled();
+        s.view.geometry = { frameWidth: 480, frameHeight: 640 };
+        s._onGeometryChange(s.view.geometry);
+        finishDispose();
+        await flush();
+        expect(createNFTTracker).toHaveBeenCalledTimes(2);
+        expect(createNFTTracker.mock.lastCall[0]).toMatchObject({ width: 480, height: 640 });
         expect(s.tracker).toBe(fresh);
     });
 
@@ -718,9 +728,12 @@ describe('arnft camera changes', () => {
         s.registry.add({ name: 'a', url: 'a', component: { onLost() {} } });
         s._maybeStart();
         s._restartTracker();
+        await flush();
+        expect(createNFTTracker).toHaveBeenCalledTimes(1);
         failOld(new Error('old start failed'));
         await flush();
 
+        expect(createNFTTracker).toHaveBeenCalledTimes(2);
         expect(s.starting).toBe(true);
         expect(error).not.toHaveBeenCalled();
         error.mockRestore();
